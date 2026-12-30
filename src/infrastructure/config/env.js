@@ -20,5 +20,6 @@ export const env = {
   smtpFromName: process.env.SMTP_FROM_NAME || 'DCI Technologies Private Limited - HR',
   smtpFromEmail: process.env.SMTP_FROM_EMAIL || 'hr@dcitechnologies.in',
   brevoApiKey: process.env.BREVO_API_KEY || '',
+  emailWebhookUrl: process.env.EMAIL_WEBHOOK_URL || '',
   autoPayslipCron: process.env.AUTO_PAYSLIP_CRON || '0 9 1 * *',
 };

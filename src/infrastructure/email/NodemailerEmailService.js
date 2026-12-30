@@ -38,6 +38,9 @@ export class NodemailerEmailService {
   }
 
   async verifySmtp(settings = {}) {
+    if (this.envConfig.emailWebhookUrl) {
+      return { ok: true, host: 'Google Apps Script (HTTPS)', user: settings.smtpFromEmail || this.envConfig.smtpFromEmail };
+    }
     if (this.envConfig.brevoApiKey) {
       const res = await fetch('https://api.brevo.com/v3/account', {
         headers: { 'api-key': this.envConfig.brevoApiKey },
@@ -56,6 +59,35 @@ export class NodemailerEmailService {
   }
 
   async sendDocumentEmail({ settings, to, subject, htmlBody, textBody, attachments = [] }) {
+    if (this.envConfig.emailWebhookUrl) {
+      const fromName = settings?.smtpFromName || this.envConfig.smtpFromName || 'DCI Technologies Private Limited - HR';
+      const payload = {
+        to,
+        subject,
+        name: fromName,
+        textBody,
+        htmlBody: htmlBody || `<p>${textBody}</p>`,
+        attachments: attachments.map((a) => ({
+          filename: a.filename,
+          mimeType: a.contentType || 'application/pdf',
+          contentBase64: Buffer.isBuffer(a.content) ? a.content.toString('base64') : a.content,
+        })),
+      };
+      const res = await fetch(this.envConfig.emailWebhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        redirect: 'follow',
+      });
+      const text = await res.text();
+      let data = {};
+      try { data = JSON.parse(text); } catch {}
+      if (!res.ok || data.ok === false) {
+        throw new AppError(`Email webhook failed: ${data.error || text || res.status}`, 400);
+      }
+      return { messageId: 'apps-script-sent', accepted: [to] };
+    }
+
     if (this.envConfig.brevoApiKey) {
       const fromName = settings?.smtpFromName || this.envConfig.smtpFromName || 'DCI Technologies Private Limited - HR';
       const fromEmail = settings?.smtpFromEmail || this.envConfig.smtpFromEmail || settings?.smtpUser;
