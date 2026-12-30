@@ -41,6 +41,17 @@ export class NodemailerEmailService {
     if (this.envConfig.emailWebhookUrl) {
       return { ok: true, host: 'Google Apps Script (HTTPS)', user: settings.smtpFromEmail || this.envConfig.smtpFromEmail };
     }
+    if (this.envConfig.resendApiKey) {
+      const res = await fetch('https://api.resend.com/domains', {
+        headers: { Authorization: `Bearer ${this.envConfig.resendApiKey}` },
+      });
+      if (!res.ok) {
+        const err = await res.text();
+        throw new AppError(`Resend API key verification failed: ${err}`, 400);
+      }
+      return { ok: true, host: 'api.resend.com (HTTPS)', user: settings.smtpFromEmail || 'onboarding@resend.dev' };
+    }
+
     if (this.envConfig.brevoApiKey) {
       const res = await fetch('https://api.brevo.com/v3/account', {
         headers: { 'api-key': this.envConfig.brevoApiKey },
@@ -86,6 +97,36 @@ export class NodemailerEmailService {
         throw new AppError(`Email webhook failed: ${data.error || text || res.status}`, 400);
       }
       return { messageId: 'apps-script-sent', accepted: [to] };
+    }
+
+    if (this.envConfig.resendApiKey) {
+      const fromName = settings?.smtpFromName || this.envConfig.smtpFromName || 'DCI Technologies Private Limited - HR';
+      const rawFrom = settings?.smtpFromEmail || this.envConfig.smtpFromEmail || 'onboarding@resend.dev';
+      const fromEmail = rawFrom.endsWith('@gmail.com') ? 'onboarding@resend.dev' : rawFrom;
+      const payload = {
+        from: `${fromName} <${fromEmail}>`,
+        to: [to],
+        subject,
+        html: htmlBody || `<p>${textBody}</p>`,
+        text: textBody,
+        attachments: attachments.map((a) => ({
+          filename: a.filename,
+          content: Buffer.isBuffer(a.content) ? a.content.toString('base64') : a.content,
+        })),
+      };
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${this.envConfig.resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new AppError(`Resend email failed: ${data.message || res.status}`, 400);
+      }
+      return { messageId: data.id || 'resend-sent', accepted: [to] };
     }
 
     if (this.envConfig.brevoApiKey) {
