@@ -52,14 +52,11 @@ export class PuppeteerPdfService {
     };
   }
 
-  async htmlToPdfBuffer(html, options = {}) {
-    const launchOptions = await this.resolveLaunchOptions();
-    const browser = await puppeteer.launch(launchOptions);
+  async renderPageToPdf(browser, html, options = {}) {
+    const page = await browser.newPage();
     try {
-      const page = await browser.newPage();
       await page.setContent(html, { waitUntil: 'load', timeout: 25000 });
-      // Allow canvas/images to finish painting
-      await new Promise((r) => setTimeout(r, 250));
+      await new Promise((r) => setTimeout(r, 200));
       const pdf = await page.pdf({
         format: options.format || 'A4',
         printBackground: true,
@@ -68,7 +65,21 @@ export class PuppeteerPdfService {
       });
       return Buffer.from(pdf);
     } finally {
-      await browser.close();
+      await page.close().catch(() => {});
     }
+  }
+
+  async withPdfSession(fn) {
+    const launchOptions = await this.resolveLaunchOptions();
+    const browser = await puppeteer.launch(launchOptions);
+    try {
+      return await fn((html, options = {}) => this.renderPageToPdf(browser, html, options));
+    } finally {
+      await browser.close().catch(() => {});
+    }
+  }
+
+  async htmlToPdfBuffer(html, options = {}) {
+    return this.withPdfSession((render) => render(html, options));
   }
 }

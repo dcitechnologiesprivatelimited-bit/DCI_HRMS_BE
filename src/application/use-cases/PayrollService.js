@@ -129,7 +129,7 @@ export class PayrollService {
     return this.payrollRepo.listByMonth(payMonth);
   }
 
-  async generateAndEmailSingle(payrollId, actorName = 'System Admin') {
+  async generateAndEmailSingle(payrollId, actorName = 'System Admin', renderPdf = null) {
     const entry = await this.payrollRepo.findById(payrollId);
     if (!entry) throw new AppError('Payroll record not found', 404);
     const emp = await this.employeeRepo.findById(entry.employeeProfileId);
@@ -176,7 +176,9 @@ export class PayrollService {
       emailStatus: 'not_sent',
     });
 
-    const pdfBuffer = await this.pdfService.htmlToPdfBuffer(renderedHtml);
+    const pdfBuffer = renderPdf
+      ? await renderPdf(renderedHtml)
+      : await this.pdfService.htmlToPdfBuffer(renderedHtml);
     const safeName = `${entry.employeeName}-${entry.payMonth}-Payslip.pdf`.replace(/[^a-zA-Z0-9._-]/g, '_');
 
     try {
@@ -231,15 +233,17 @@ export class PayrollService {
     let failed = 0;
     const errors = [];
 
-    for (const entry of entries) {
-      try {
-        await this.generateAndEmailSingle(entry._id, actorName);
-        sent++;
-      } catch (err) {
-        failed++;
-        errors.push({ employeeName: entry.employeeName, email: entry.employeeEmail, error: err.message });
+    await this.pdfService.withPdfSession(async (renderPdf) => {
+      for (const entry of entries) {
+        try {
+          await this.generateAndEmailSingle(entry._id, actorName, renderPdf);
+          sent++;
+        } catch (err) {
+          failed++;
+          errors.push({ employeeName: entry.employeeName, email: entry.employeeEmail, error: err.message });
+        }
       }
-    }
+    });
 
     return { payMonth, total: entries.length, sent, failed, errors };
   }
