@@ -38,6 +38,17 @@ export class NodemailerEmailService {
   }
 
   async verifySmtp(settings = {}) {
+    if (this.envConfig.brevoApiKey) {
+      const res = await fetch('https://api.brevo.com/v3/account', {
+        headers: { 'api-key': this.envConfig.brevoApiKey },
+      });
+      if (!res.ok) {
+        const err = await res.text();
+        throw new AppError(`Brevo API key verification failed: ${err}`, 400);
+      }
+      const data = await res.json();
+      return { ok: true, host: 'api.brevo.com (HTTPS)', user: data.email || settings.smtpFromEmail };
+    }
     const cfg = this.resolveSmtpConfig(settings);
     const transporter = this.createTransporter(cfg);
     await transporter.verify();
@@ -45,6 +56,36 @@ export class NodemailerEmailService {
   }
 
   async sendDocumentEmail({ settings, to, subject, htmlBody, textBody, attachments = [] }) {
+    if (this.envConfig.brevoApiKey) {
+      const fromName = settings?.smtpFromName || this.envConfig.smtpFromName || 'DCI Technologies Private Limited - HR';
+      const fromEmail = settings?.smtpFromEmail || this.envConfig.smtpFromEmail || settings?.smtpUser;
+      const payload = {
+        sender: { name: fromName, email: fromEmail },
+        to: [{ email: to }],
+        subject,
+        htmlContent: htmlBody || `<p>${textBody}</p>`,
+        textContent: textBody,
+        attachment: attachments.map((a) => ({
+          name: a.filename,
+          content: Buffer.isBuffer(a.content) ? a.content.toString('base64') : a.content,
+        })),
+      };
+      const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': this.envConfig.brevoApiKey,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new AppError(`Brevo email failed: ${data.message || res.status}`, 400);
+      }
+      return { messageId: data.messageId || 'brevo-sent', accepted: [to] };
+    }
+
     const cfg = this.resolveSmtpConfig(settings);
     const transporter = this.createTransporter(cfg);
 
