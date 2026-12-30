@@ -30,6 +30,9 @@ export class NodemailerEmailService {
       host: cfg.host,
       port: cfg.port,
       secure: cfg.secure,
+      family: 4,
+      connectionTimeout: 15000,
+      greetingTimeout: 15000,
       auth: { user: cfg.user, pass: cfg.pass },
     });
   }
