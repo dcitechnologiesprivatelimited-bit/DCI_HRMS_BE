@@ -40,7 +40,15 @@ export class PuppeteerPdfService {
     return {
       executablePath: execPath,
       headless: chromium.headless,
-      args: [...chromium.args, '--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+      args: [
+        ...chromium.args,
+        '--no-sandbox',
+        '--disable-setuid-sandbox',
+        '--disable-dev-shm-usage',
+        '--disable-gpu',
+        '--no-zygote',
+        '--single-process',
+      ],
     };
   }
 
@@ -49,7 +57,7 @@ export class PuppeteerPdfService {
     const browser = await puppeteer.launch(launchOptions);
     try {
       const page = await browser.newPage();
-      await page.setContent(html, { waitUntil: 'networkidle0', timeout: 30000 });
+      await page.setContent(html, { waitUntil: 'load', timeout: 25000 });
       // Allow canvas/images to finish painting
       await new Promise((r) => setTimeout(r, 250));
       const pdf = await page.pdf({
