@@ -195,4 +195,105 @@ export class EmployeeService {
     });
     return { deleted: true };
   }
+
+  async bulkImport(rows = [], actorName = 'System Admin') {
+    if (!Array.isArray(rows) || rows.length === 0) {
+      throw new AppError('No rows provided in Excel/CSV file', 400);
+    }
+
+    let updated = 0;
+    let created = 0;
+    const errors = [];
+
+    const num = (v, fallback = 0) => {
+      if (v === undefined || v === null || v === '') return fallback;
+      const n = Number(String(v).replace(/[^0-9.-]/g, ''));
+      return Number.isFinite(n) ? n : fallback;
+    };
+
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i] || {};
+      const empId = String(r.employeeId || r['Employee ID'] || '').trim();
+      const email = String(r.email || r['Email'] || '').trim().toLowerCase();
+      const fullName = String(r.fullName || r['Full Name'] || '').trim();
+
+      try {
+        let existing = null;
+        if (empId) existing = await this.employeeRepo.findByEmployeeId(empId);
+        if (!existing && email) existing = await this.employeeRepo.findByEmail(email);
+
+        if (existing) {
+          const prevSal = existing.salary || {};
+          const salary = {
+            ctcAmount: num(r.ctcAmount ?? r['Annual CTC'], prevSal.ctcAmount || 0),
+            monthlyGross: num(r.monthlyGross ?? r['Monthly Gross'], prevSal.monthlyGross || 0),
+            basic: num(r.basic ?? r['Basic Salary'], prevSal.basic || 0),
+            hra: num(r.hra ?? r['HRA'], prevSal.hra || 0),
+            conveyance: num(r.conveyance ?? r['Conveyance'], prevSal.conveyance || 0),
+            special: num(r.special ?? r['Special Allowance'], prevSal.special || 0),
+            otherEarn: num(r.otherEarn ?? r['Other Earnings'], prevSal.otherEarn || 0),
+            pf: num(r.pf ?? r['PF'], prevSal.pf || 0),
+            esi: num(r.esi ?? r['ESI'], prevSal.esi || 0),
+            ptax: num(r.ptax ?? r['Professional Tax'], prevSal.ptax || 0),
+            tds: num(r.tds ?? r['TDS'], prevSal.tds || 0),
+            otherDed: num(r.otherDed ?? r['Other Deductions'], prevSal.otherDed || 0),
+          };
+          const patch = { salary };
+          if (fullName) patch.fullName = fullName;
+          if (r.designation || r['Designation']) patch.designation = String(r.designation || r['Designation']).trim();
+          if (r.department || r['Department']) patch.department = String(r.department || r['Department']).trim();
+          if (r.phone || r['Phone']) patch.phone = String(r.phone || r['Phone']).trim();
+          if (r.pan || r['PAN']) patch.pan = String(r.pan || r['PAN']).trim().toUpperCase();
+          if (r.bankAccount || r['Bank A/C']) patch.bankAccount = String(r.bankAccount || r['Bank A/C']).trim();
+          if (r.joiningDate || r['Joining Date']) patch.joiningDate = String(r.joiningDate || r['Joining Date']).trim();
+
+          await this.employeeRepo.updateById(existing._id, patch);
+          updated++;
+        } else if (fullName && email) {
+          await this.create(
+            {
+              employeeId: empId || undefined,
+              fullName,
+              email,
+              designation: String(r.designation || r['Designation'] || 'Software Engineer').trim(),
+              department: String(r.department || r['Department'] || 'Engineering').trim(),
+              phone: String(r.phone || r['Phone'] || '').trim(),
+              pan: String(r.pan || r['PAN'] || '').trim().toUpperCase(),
+              bankAccount: String(r.bankAccount || r['Bank A/C'] || '').trim(),
+              joiningDate: String(r.joiningDate || r['Joining Date'] || new Date().toISOString().slice(0, 10)).trim(),
+              salary: {
+                ctcAmount: num(r.ctcAmount ?? r['Annual CTC'], 0),
+                monthlyGross: num(r.monthlyGross ?? r['Monthly Gross'], 0),
+                basic: num(r.basic ?? r['Basic Salary'], 0),
+                hra: num(r.hra ?? r['HRA'], 0),
+                conveyance: num(r.conveyance ?? r['Conveyance'], 0),
+                special: num(r.special ?? r['Special Allowance'], 0),
+                otherEarn: num(r.otherEarn ?? r['Other Earnings'], 0),
+                pf: num(r.pf ?? r['PF'], 0),
+                esi: num(r.esi ?? r['ESI'], 0),
+                ptax: num(r.ptax ?? r['Professional Tax'], 0),
+                tds: num(r.tds ?? r['TDS'], 0),
+                otherDed: num(r.otherDed ?? r['Other Deductions'], 0),
+              },
+            },
+            actorName
+          );
+          created++;
+        } else {
+          errors.push(`Row ${i + 2}: missing Employee ID / Email / Full Name`);
+        }
+      } catch (err) {
+        errors.push(`Row ${i + 2} (${empId || email || fullName}): ${err.message}`);
+      }
+    }
+
+    await this.activityRepo.log({
+      type: 'employee',
+      action: 'EMPLOYEES_BULK_IMPORTED',
+      description: `Bulk Excel import: ${updated} updated, ${created} created`,
+      actorName,
+    });
+
+    return { updated, created, total: rows.length, errors };
+  }
 }

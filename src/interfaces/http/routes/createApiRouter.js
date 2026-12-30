@@ -85,6 +85,16 @@ export function createApiRouter({
     })
   );
 
+  router.post(
+    '/employees/bulk-import',
+    authMiddleware,
+    hrOrAdmin,
+    asyncHandler(async (req, res) => {
+      const result = await employeeService.bulkImport(req.body.rows, req.user.name);
+      res.json({ ok: true, ...result });
+    })
+  );
+
   router.put(
     '/employees/:id',
     authMiddleware,
