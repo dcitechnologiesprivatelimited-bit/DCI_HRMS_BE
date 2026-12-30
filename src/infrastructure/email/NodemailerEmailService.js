@@ -46,8 +46,11 @@ export class NodemailerEmailService {
         headers: { Authorization: `Bearer ${this.envConfig.resendApiKey}` },
       });
       if (!res.ok) {
-        const err = await res.text();
-        throw new AppError(`Resend API key verification failed: ${err}`, 400);
+        const errText = await res.text();
+        if (errText.includes('restricted_api_key')) {
+          return { ok: true, host: 'api.resend.com (HTTPS - Sending Key)', user: settings.smtpFromEmail || 'onboarding@resend.dev' };
+        }
+        throw new AppError(`Resend API key verification failed: ${errText}`, 400);
       }
       return { ok: true, host: 'api.resend.com (HTTPS)', user: settings.smtpFromEmail || 'onboarding@resend.dev' };
     }
