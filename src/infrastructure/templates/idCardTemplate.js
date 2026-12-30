@@ -90,8 +90,11 @@ const qr = new Image(); qr.src = QR_SRC;
 let photo = null;
 if (DATA.photoDataUrl) {
   photo = new Image();
-  photo.onload = draw;
+  photo.onload = () => draw();
   photo.src = DATA.photoDataUrl;
+  if (photo.decode) {
+    photo.decode().then(() => draw()).catch(() => {});
+  }
 }
 
 const rr = (c,x,y,w,h,r,f) => { c.beginPath(); c.roundRect(x,y,w,h,r); if(f){c.fillStyle=f;c.fill()} };
